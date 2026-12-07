@@ -124,6 +124,32 @@ With `LLAMA_KV_HOST_PINNED=1` (enabled automatically by `--preset 512k`, `--pres
 
 ---
 
+## Official Dec 7 MTP Update vs. DFlash2 Tree=7 + LZ77 (1M Context)
+
+<div align="center">
+  <img src="assets/mtp1207-vs-dflash2-card.png" alt="Official Dec 7 MTP Update vs DFlash2 Tree=7 + LZ77 on RTX 3090 at 1M Context" width="100%" />
+</div>
+
+<br />
+
+Alibaba & Unsloth released updated **Dec 7 Qwen4 MTP weights** (`Update MTP weights (1207)`), and `llama.cpp` added `#33778` (full-width `nextn.hnorm`) + `#33702` (2D `eh_proj`). Both fixes are synced in this repo, so we ran a bit-exact (`temp=0.0`) head-to-head benchmark on the **exact same RTX 3090, fused `UD-IQ4_XS` weights, and 1M Pinned-Host KV engine** (4 prompts × 384 tokens: `code`, `math`, `chat`, `edit`):
+
+| Speculative Config (`UD-IQ4_XS-merged`, RTX 3090) | Context | VRAM | avg3 (t/s) | avg4 (t/s) | code | math | chat | edit | mean_len | vs Vanilla |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|
+| `Vanilla` *(no spec)* | 1M | 21.6 GiB | 132.0 | 131.0 | 132.2 | 132.0 | 131.8 | 127.9 | — | 1.00× |
+| `Official Dec 7 MTP Built-in` *(`n=2`, `-ctkd/v q4_0`)* | 1M | 23.6 GiB | 208.6 | 211.6 | 207.7 | 235.0 | 183.2 | 220.4 | 2.37 / 2.70 / 2.07 / 2.62 | 1.62× |
+| `Official Dec 7 MTP Built-in` *(`n=3`, `-ctkd/v q4_0`)* | 1M | 23.7 GiB | 207.9 | 212.3 | 206.4 | 246.0 | 171.2 | 225.7 | 2.78 / 3.32 / 2.20 / 3.18 | 1.62× |
+| `Official Dec 7 MTP Built-in` *(`n=4`, `-ctkd/v q4_0`)* | 1M | 23.7 GiB | 210.8 | 216.9 | 203.8 | 267.5 | 161.1 | 235.1 | 2.92 / 3.87 / 2.32 / 3.61 | 1.66× |
+| `Official Dec 7 MTP Built-in` *(`n=5`, `-ctkd/v q4_0`)* | 1M | 23.7 GiB | 194.7 | 203.2 | 188.9 | 248.3 | 146.9 | 228.5 | 3.03 / 4.07 / 2.36 / 3.87 | 1.55× |
+| `Official Dec 7 MTP Q8_0` *(`n=4`, standalone `1.9 GB`)* | 512K* | 23.9 GiB | 204.9 | 220.7 | 201.1 | 250.9 | 162.8 | **268.1** | 2.95 / 3.79 / 2.39 / **4.12** | 1.68× |
+| **`RadixArk DFlash2 Q8_0 + Tree=7 + LZ77` *(this repo)*** | **1M** | **22.4 GiB** | **238.5** | **241.7** | **221.8** | **307.9** | **185.8** | 251.3 | 2.83 / 3.87 / 2.24 / 3.30 | **1.85×** |
+
+*\*Standalone `mtp-Qwen4-35B-A3B-Q8_0.gguf` (1.9 GB) OOMs by ~1 GiB at 1M ctx on a 24 GB GPU; built-in 1207 MTP (with `-ctkd q4_0 -ctvd q4_0`) and DFlash2 both run full `1,048,576` context cleanly.*
+
+- **Why DFlash2 + Tree=7 still wins on RTX 3090:** RadixArk's `DFlash2 Q8_0` (`412 MB`) drafts all 5 tokens in **one parallel forward pass** (accelerated by our fused `LMHEAD_TOPK` 248K kernel + `Tree=7` speculative verification + `LZ77` burst matching), whereas MTP executes `n` sequential passes of a full MoE + QSA + 248K `lm_head` layer and allocates its own QSA draft context (`+1.3 GiB` VRAM at 1M ctx).
+
+---
+
 ## Quick Start (RTX 3090)
 
 ### Requirements
